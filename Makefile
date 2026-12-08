@@ -16,7 +16,8 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
-CC ?= gcc
+CC = gcc
+WINDRES ?= windres
 INSTALL = /usr/bin/install
 PREFIX ?= /usr/local
 LDFLAGS ?= -s
@@ -45,13 +46,24 @@ ifeq ($(OS),Windows_NT)
     MSPDEBUG_CC = $(CC)
     BINARY = mspdebug.exe
     ifneq ($(UNAME_O),Cygwin)
+	BINARY = out/mspdebug.exe
+	LIBUSB_WIN32_DIR ?= libs/libusb-win32-bin-1.2.6.0
+	READLINE_WIN32_DIR ?= libs/readline-5.0-1-bin
+	REGEX_WIN32_DIR ?= libs/regex-2.7-bin
 	OS_LIBS = -lws2_32 -lregex
-	OS_CFLAGS = -D__Windows__ -DNO_SHELLCMD
+	OS_CFLAGS = -D__Windows__ -DNO_SHELLCMD \
+		-I$(LIBUSB_WIN32_DIR)/include -I$(READLINE_WIN32_DIR)/include \
+		-I$(REGEX_WIN32_DIR)/include
+	OS_LDFLAGS = -L$(LIBUSB_WIN32_DIR)/lib/gcc \
+		-L$(READLINE_WIN32_DIR)/lib -L$(REGEX_WIN32_DIR)/lib
+	WINDOWS_RESOURCE = mspdebug-res.o
+	WINDOWS_DLLS = out/libusb0.dll out/regex2.dll
+    ifndef WITHOUT_READLINE
+	WINDOWS_DLLS += out/readline5.dll
+    endif
 	RM = del
     endif
-	ifneq (, $findstring(MINGW, $(UNAME_S)))
-		PORTS_CFLAGS := $(shell pkg-config --cflags libusb)
-		PORTS_LDFLAGS := $(shell pkg-config --libs libusb)
+	ifneq (,$(findstring MINGW,$(UNAME_S)))
 		RM = rm -rf
 	endif
 else
@@ -100,30 +112,62 @@ INCLUDES = -I. -Isimio -Iformats -Itransport -Idrivers -Iutil -Iui
 GCC_CFLAGS = -O1 -Wall -Wno-char-subscripts -ggdb
 CONFIG_CFLAGS = -DLIB_DIR=\"$(LIBDIR)\"
 
-MSPDEBUG_LDFLAGS = $(LDFLAGS) $(PORTS_LDFLAGS)
+MSPDEBUG_LDFLAGS = $(LDFLAGS) $(PORTS_LDFLAGS) $(OS_LDFLAGS)
 MSPDEBUG_LIBS = -L. -lusb $(READLINE_LIBS) $(OS_LIBS)
 MSPDEBUG_CFLAGS = $(CFLAGS) $(READLINE_CFLAGS) $(PORTS_CFLAGS)\
  $(GCC_CFLAGS) $(INCLUDES) $(CONFIG_CFLAGS) $(OS_CFLAGS)
 
-all: $(BINARY)
+all: $(BINARY) $(WINDOWS_DLLS)
 
+ifeq ($(OS),Windows_NT)
+ifneq ($(UNAME_O),Cygwin)
+ifneq (,$(findstring MINGW,$(UNAME_S)))
+WINDOWS_COPY = cp "$<" "$@"
+else
+WINDOWS_COPY = cmd /c copy /Y "$(subst /,\,$<)" "$(subst /,\,$@)"
+endif
+
+out:
+ifneq (,$(findstring MINGW,$(UNAME_S)))
+	mkdir -p out
+else
+	cmd /c if not exist out mkdir out
+endif
+
+$(BINARY) $(WINDOWS_DLLS): | out
+
+mspdebug-res.o: mspdebug.rc
+	$(WINDRES) -i $< -o $@
+
+out/libusb0.dll: $(LIBUSB_WIN32_DIR)/bin/x86/libusb0_x86.dll
+	$(WINDOWS_COPY)
+
+out/regex2.dll: $(REGEX_WIN32_DIR)/bin/regex2.dll
+	$(WINDOWS_COPY)
+
+ifndef WITHOUT_READLINE
+out/readline5.dll: $(READLINE_WIN32_DIR)/bin/readline5.dll
+	$(WINDOWS_COPY)
+endif
+endif
+endif
+
+.PHONY: all clean install uninstall
+
+CLEAN_FILES = $(wildcard drivers/*.o formats/*.o simio/*.o transport/*.o \
+	ui/*.o util/*.o mspdebug-res.o $(BINARY))
 
 ifeq ($(OS),Windows_NT)
 clean:
 ifeq ($(UNAME_O),Cygwin)
 	$(RM) */*.o
 	$(RM) $(BINARY)
-else ifneq (, $findstring(MINGW, $(UNAME_S)))
+else ifneq (,$(findstring MINGW,$(UNAME_S)))
 	$(RM) */*.o
+	$(RM) mspdebug-res.o
 	$(RM) $(BINARY)
 else
-	$(RM) drivers\*.o
-	$(RM) formats\*.o
-	$(RM) simio\*.o
-	$(RM) transport\*.o
-	$(RM) ui\*.o
-	$(RM) util\*.o
-	$(RM) $(BINARY)
+	$(if $(CLEAN_FILES),cmd /c del /q $(subst /,\,$(CLEAN_FILES)))
 endif
 else
 clean:
@@ -141,7 +185,7 @@ install: $(BINARY) mspdebug.man
 		$(DESTDIR)$(LIBDIR)/mspdebug/ti_3410.fw.ihex
 
 uninstall:
-	$(RM) $(DESTDIR)$(BINDIR)$(BINARY) $(DESTDIR)$(MANDIR)/mspdebug.1\
+	$(RM) $(DESTDIR)$(BINDIR)$(notdir $(BINARY)) $(DESTDIR)$(MANDIR)/mspdebug.1\
  $(DESTDIR)$(LIBDIR)/mspdebug/ti_3410.fw.ihex
 
 .SUFFIXES: .c .o
@@ -235,7 +279,7 @@ OBJ=\
     $(CONSOLE_INPUT_OBJ) \
     ui/main.o
 
-$(BINARY): $(OBJ)
+$(BINARY): $(OBJ) $(WINDOWS_RESOURCE)
 	$(MSPDEBUG_CC) $(MSPDEBUG_LDFLAGS) -o $@ $^ $(MSPDEBUG_LIBS)
 
 util/chipinfo.o:	chipinfo.db

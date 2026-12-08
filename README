@@ -47,6 +47,25 @@ If you don't want GNU readline support, you can invoke make with:
 
     make WITHOUT_READLINE=1
 
+For native Windows builds with MinGW, extract libusb-win32 1.2.6.0,
+readline 5.0-1 and regex 2.7 into the corresponding directories under
+libs. The Makefile uses their headers and libraries directly; no files
+need to be copied into MinGW or renamed. Different locations can be set
+with LIBUSB_WIN32_DIR, READLINE_WIN32_DIR and REGEX_WIN32_DIR when running
+make. These packages contain 32-bit libraries, so use a 32-bit compiler.
+The default make target builds out/mspdebug.exe and copies the x86 libusb
+and regex DLLs into out, as well as the readline DLL unless WITHOUT_READLINE
+is set.
+The readline DLL also requires MSVCP60.DLL, which may need to be installed
+separately. Copied DLLs are not removed by make clean.
+The Windows executable version metadata is defined in mspdebug.rc; update
+it alongside the version text in ui/main.c when making a new release.
+
+The Windows GitHub Actions workflow can be run manually, or by pushing a
+tag beginning with v. It uploads an x86 ZIP as a workflow artifact and, for
+tags, attaches it to a GitHub release. The ZIP does not include TI's
+MSP430.dll, which must be installed separately to use the tilib driver.
+
 After compiling, install the binary and manual page by running (as
 root):
 

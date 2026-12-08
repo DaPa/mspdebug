@@ -1,0 +1,54 @@
+name: Windows build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          suppress-deprecation-warnings: msystem-mingw32
+          install: >-
+            make
+            mingw-w64-i686-gcc
+
+      - name: Build
+        shell: msys2 {0}
+        run: make -j2
+
+      - name: Verify and package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in 'mspdebug.exe', 'libusb0.dll', 'regex2.dll', 'readline5.dll') {
+            if (-not (Test-Path "out/$file")) { throw "Missing out/$file" }
+          }
+          & ./out/mspdebug.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'MSPDebug failed to start' }
+          Copy-Item README, COPYING -Destination out
+          Compress-Archive -Path out/* -DestinationPath mspdebug-windows-x86.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mspdebug-windows-x86
+          path: mspdebug-windows-x86.zip
+          if-no-files-found: error
+
+      - name: Attach ZIP to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: mspdebug-windows-x86.zip

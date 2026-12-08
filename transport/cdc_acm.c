@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if !defined(__Windows__) || defined(__MINGW32__)
+#if !defined(__Windows__)
 #include <usb.h>
 #else
 #include <lusb0_usb.h>
